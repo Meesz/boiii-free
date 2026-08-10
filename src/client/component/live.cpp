@@ -4,6 +4,7 @@
 #include <game/game.hpp>
 
 #include "game/utils.hpp"
+#include <game/diag.hpp>
 #include <utils/hook.hpp>
 #include <utils/string.hpp>
 #include "auth.hpp"
@@ -86,16 +87,42 @@ Live_IsMinimalDemonwareFetchingDone(ControllerIndex_t controllerIndex) {
       (*live_insyncddlsrequired && !live_insyncddlsrequired->get_bool()) ||
       storage::LiveStorage_AreDDLsInSync();
 
-  return storage::LiveStorage_DoWeHaveFFOTD() &&
-         storage::LiveStorage_ValidateFFOTD() &&
-         stats::LiveStats_Core_Ready(controllerIndex, eNetworkModes::ONLINE) &&
-         stats::LiveStats_Loadouts_Ready(controllerIndex,
-                                         eNetworkModes::ONLINE) &&
-         storage::LiveStorage_IsTimeSynced() &&
-         game::savegame::SaveGame_IsDataReady(controllerIndex,
-                                              eNetworkModes::ONLINE) &&
-         ddls_synced && storage::LiveStorage_DoWeHavePlaylists() &&
-         publisher::variables::LivePublisherVariables_AreVariablesAvailable();
+  // TEMPORARY diagnostics: evaluate the gate in the original short-circuit
+  // order, reporting the first term that is not satisfied. Semantics are
+  // unchanged. Remove before upstreaming.
+  static std::atomic_int diag_n{0};
+  const bool report = diag::budget(diag_n, 20);
+
+#define DIAG_GATE(expr)                                                        \
+  do {                                                                         \
+    if (!(expr)) {                                                             \
+      if (report) {                                                            \
+        diag::log("[live] gate BLOCKED on: " #expr);                           \
+      }                                                                        \
+      return false;                                                            \
+    }                                                                          \
+  } while (0)
+
+  DIAG_GATE(storage::LiveStorage_DoWeHaveFFOTD());
+  DIAG_GATE(storage::LiveStorage_ValidateFFOTD());
+  DIAG_GATE(
+      stats::LiveStats_Core_Ready(controllerIndex, eNetworkModes::ONLINE));
+  DIAG_GATE(
+      stats::LiveStats_Loadouts_Ready(controllerIndex, eNetworkModes::ONLINE));
+  DIAG_GATE(storage::LiveStorage_IsTimeSynced());
+  DIAG_GATE(game::savegame::SaveGame_IsDataReady(controllerIndex,
+                                                 eNetworkModes::ONLINE));
+  DIAG_GATE(ddls_synced);
+  DIAG_GATE(storage::LiveStorage_DoWeHavePlaylists());
+  DIAG_GATE(
+      publisher::variables::LivePublisherVariables_AreVariablesAvailable());
+
+#undef DIAG_GATE
+
+  if (report) {
+    diag::log("[live] gate PASSED (all fetching complete)");
+  }
+  return true;
 }
 
 bool Live_IsDemonwareFetchingDone_FetchIncomplete(
@@ -190,6 +217,7 @@ utils::hook::detour LiveSteam_NotVacBanned_hook;
 class component final : public client_component {
 public:
   void post_unpack() override {
+    diag::log("[live] component post_unpack: installing hooks");
     LiveUser_UserGetName_hook.create(
         game::live::user::LiveUser_UserGetName.get(),
         game::live::user::LiveUser_UserGetName_ConsoleSuffix);

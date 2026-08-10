@@ -10,19 +10,12 @@
 #include "resource.hpp"
 #include <game/game.hpp>
 
-#include <fstream>
-#include <mutex>
+#include <game/diag.hpp>
 
 namespace demonware {
 // TEMPORARY Wine startup diagnostics. Remove before upstreaming.
 namespace {
-void diag_log(const std::string &msg) {
-  static std::mutex mtx;
-  const std::lock_guard<std::mutex> lock(mtx);
-  static std::ofstream out(game::get_appdata_path() / "wine-diag.log",
-                           std::ios::app);
-  out << "[bdStorage] " << msg << std::endl;
-}
+void diag_log(const std::string &msg) { diag::log("[bdStorage] " + msg); }
 } // namespace
 
 bdStorage::bdStorage() : service(10, "bdStorage") {

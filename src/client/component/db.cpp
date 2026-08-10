@@ -6,37 +6,13 @@
 
 #include <utils/hook.hpp>
 
-#include <fstream>
-#include <mutex>
+#include <game/diag.hpp>
 
 namespace db {
 using namespace game;
 using namespace game::com;
 using namespace game::db;
 using namespace game::db::xasset;
-
-// TEMPORARY Wine startup diagnostics. Writes to
-// %APPDATA%/boiii/wine-diag.log. Remove before upstreaming.
-namespace diag {
-inline void log(const std::string &msg) {
-  static std::mutex mtx;
-  const std::lock_guard<std::mutex> lock(mtx);
-  static std::ofstream out(game::get_appdata_path() / "wine-diag.log",
-                           std::ios::app);
-  out << "[db] " << msg << std::endl;
-}
-
-inline bool budget(std::atomic_int &counter, const int max) {
-  return counter.fetch_add(1, std::memory_order_relaxed) < max;
-}
-
-inline std::string hex(const void *p) {
-  char buf[32];
-  snprintf(buf, sizeof(buf), "0x%llx",
-           static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)));
-  return buf;
-}
-} // namespace diag
 
 utils::hook::detour DB_IsXAssetDefault_hook;
 bool DB_IsXAssetDefault_Safe(XAssetType type, const char *name) {
@@ -70,7 +46,7 @@ inline bool Com_GametypeSettings_ShouldInit() {
 
   static std::atomic_int n{0};
   if (diag::budget(n, 25)) {
-    diag::log("ShouldInit: s_gametypeSettingsDDL=" + diag::hex(ddl) +
+    diag::log("[db] ShouldInit: s_gametypeSettingsDDL=" + diag::hex(ddl) +
               " readable=" + std::to_string(readable) +
               " nonnull=" + std::to_string(nonnull(ddl)) +
               " initialised=" + std::to_string(inited));
@@ -135,7 +111,7 @@ maptable::MapTable *Com_GetMapTable_Safe(const char *mapTableName) {
 
   static std::atomic_int n{0};
   if (diag::budget(n, 40)) {
-    diag::log(std::string("Com_GetMapTable(\"") +
+    diag::log(std::string("[db] Com_GetMapTable(\"") +
               (mapTableName ? mapTableName : "<null>") + "\") -> " +
               diag::hex(mapTable) + " readable=" + std::to_string(tbl_ok) +
               " nonnull=" + std::to_string(nonnull(mapTable)) +
@@ -166,6 +142,7 @@ bool Image_AssignDefaultTexture_SkipMissingVTable(gfx::GfxImage *to,
 class component final : public generic_component {
 public:
   void post_unpack() override {
+    diag::log("[db] component post_unpack: installing hooks");
     DB_IsXAssetDefault_hook.create(DB_IsXAssetDefault.get(),
                                    DB_IsXAssetDefault_Safe);
     DDL_Buffer_ResetContext_hook.create(
