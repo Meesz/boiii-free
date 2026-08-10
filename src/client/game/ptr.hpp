@@ -162,8 +162,17 @@ template <typename T> inline bool readable_ptr(const T *ptr) {
   return readable_ptr(reinterpret_cast<uintptr_t>(ptr));
 }
 
+/// @brief Cheap sanity check that an address could plausibly be a valid
+/// user-space pointer.
+///
+/// The lower bound is the top of the reserved null-pointer region; nothing
+/// valid is ever mapped below it. It must NOT be raised to 4 GiB: under Wine
+/// the builtin modules and their allocations live at 0x7b......, well below
+/// that, so a 4 GiB floor rejects perfectly valid pointers and silently
+/// disables every caller's guard (missing map tables, gametype settings DDL
+/// never initialising -> EXE_GAMESETTINGS on startup).
 inline constexpr bool nonnull(uintptr_t ptr) {
-  return ptr > 0x000000100000000 && ptr < 0x00007FFFFFFFFFFF;
+  return ptr >= 0x10000 && ptr < 0x00007FFFFFFFFFFF;
 }
 
 template <typename T> inline constexpr bool nonnull(const T *ptr) {
