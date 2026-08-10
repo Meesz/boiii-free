@@ -14,7 +14,7 @@ using namespace game::db::xasset;
 
 utils::hook::detour DB_IsXAssetDefault_hook;
 bool DB_IsXAssetDefault_Safe(XAssetType type, const char *name) {
-  if ((nonnull(name) || valid_stack_ptr(name)) && name[0]) {
+  if ((readable_ptr(name) || valid_stack_ptr(name)) && name[0]) {
     return DB_IsXAssetDefault_hook.invoke<bool>(type, name);
   }
   return false;
@@ -25,9 +25,9 @@ bool DDL_Buffer_ResetContext_Safe(void *buff, int32_t len,
                                   const ddl::DDLDef *ddlDef,
                                   ddl::DDLContext *const ddlContext,
                                   ddl::DDLWriteCB writeCB, void *userData) {
-  if ((nonnull(buff) || valid_stack_ptr(buff)) &&
-      (nonnull(ddlDef) || valid_stack_ptr(ddlDef)) &&
-      (nonnull(ddlContext) || valid_stack_ptr(ddlContext))) {
+  if ((readable_ptr(buff) || valid_stack_ptr(buff)) &&
+      (readable_ptr(ddlDef) || valid_stack_ptr(ddlDef)) &&
+      (readable_ptr(ddlContext) || valid_stack_ptr(ddlContext))) {
     return DDL_Buffer_ResetContext_hook.invoke<bool>(
         buff, len, ddlDef, ddlContext, writeCB, userData);
   }
@@ -37,7 +37,7 @@ bool DDL_Buffer_ResetContext_Safe(void *buff, int32_t len,
 
 static std::atomic_bool Com_GametypeSettings_Initialised = false;
 inline bool Com_GametypeSettings_ShouldInit() {
-  return !nonnull(*com::gts::s_gametypeSettingsDDL) ||
+  return !readable_ptr(*com::gts::s_gametypeSettingsDDL) ||
          !Com_GametypeSettings_Initialised.load(std::memory_order_seq_cst);
 }
 
@@ -89,7 +89,7 @@ maptable::MapTable *Com_GetMapTable_Safe(const char *mapTableName) {
   maptable::MapTable *mapTable =
       DB_FindXAssetHeader(XAssetType::MAPTABLE, mapTableName, true, -1)
           .mapTable;
-  if (!nonnull(mapTable) || !nonnull(mapTable->name) ||
+  if (!readable_ptr(mapTable) || !readable_ptr(mapTable->name) ||
       DB_IsXAssetDefault(XAssetType::MAPTABLE, mapTable->name)) {
     return const_cast<maptable::MapTable *>(&DEFAULT_MAPTABLE);
   }
@@ -99,10 +99,10 @@ maptable::MapTable *Com_GetMapTable_Safe(const char *mapTableName) {
 utils::hook::detour Image_AssignDefaultTexture_hook;
 bool Image_AssignDefaultTexture_SkipMissingVTable(gfx::GfxImage *to,
                                                   gfx::GfxImage *from) {
-  if (nonnull(to) && nonnull(from) &&
+  if (readable_ptr(to) && readable_ptr(from) &&
       (!s_assetPools->typed.image.contains(to) ||
-       (nonnull(to->texture.basemap) &&
-        nonnull(to->texture.basemap->lpVtbl)))) {
+       (readable_ptr(to->texture.basemap) &&
+        readable_ptr(to->texture.basemap->lpVtbl)))) {
     return Image_AssignDefaultTexture_hook.invoke<bool>(to, from);
   }
 
