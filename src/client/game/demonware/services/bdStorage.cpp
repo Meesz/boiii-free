@@ -10,7 +10,21 @@
 #include "resource.hpp"
 #include <game/game.hpp>
 
+#include <fstream>
+#include <mutex>
+
 namespace demonware {
+// TEMPORARY Wine startup diagnostics. Remove before upstreaming.
+namespace {
+void diag_log(const std::string &msg) {
+  static std::mutex mtx;
+  const std::lock_guard<std::mutex> lock(mtx);
+  static std::ofstream out(game::get_appdata_path() / "wine-diag.log",
+                           std::ios::app);
+  out << "[bdStorage] " << msg << std::endl;
+}
+} // namespace
+
 bdStorage::bdStorage() : service(10, "bdStorage") {
   this->register_task(20, &bdStorage::list_publisher_files);
   this->register_task(21, &bdStorage::get_publisher_file);
@@ -49,6 +63,7 @@ bool bdStorage::load_publisher_resource(const std::string &name,
                                         std::string &buffer) {
   for (const auto &resource : this->publisher_resources_) {
     if (std::regex_match(name, resource.first)) {
+      diag_log("HIT  " + name);
       if (std::holds_alternative<std::string>(resource.second)) {
         buffer = std::get<std::string>(resource.second);
       } else {
@@ -63,9 +78,7 @@ bool bdStorage::load_publisher_resource(const std::string &name,
     }
   }
 
-#ifndef NDEBUG
-  printf("[DW]: [bdStorage]: missing publisher file: %s\n", name.data());
-#endif
+  diag_log("MISS " + name);
 
   return false;
 }

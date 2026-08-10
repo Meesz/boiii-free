@@ -6,11 +6,37 @@
 
 #include <utils/hook.hpp>
 
+#include <fstream>
+#include <mutex>
+
 namespace db {
 using namespace game;
 using namespace game::com;
 using namespace game::db;
 using namespace game::db::xasset;
+
+// TEMPORARY Wine startup diagnostics. Writes to
+// %APPDATA%/boiii/wine-diag.log. Remove before upstreaming.
+namespace diag {
+inline void log(const std::string &msg) {
+  static std::mutex mtx;
+  const std::lock_guard<std::mutex> lock(mtx);
+  static std::ofstream out(game::get_appdata_path() / "wine-diag.log",
+                           std::ios::app);
+  out << "[db] " << msg << std::endl;
+}
+
+inline bool budget(std::atomic_int &counter, const int max) {
+  return counter.fetch_add(1, std::memory_order_relaxed) < max;
+}
+
+inline std::string hex(const void *p) {
+  char buf[32];
+  snprintf(buf, sizeof(buf), "0x%llx",
+           static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)));
+  return buf;
+}
+} // namespace diag
 
 utils::hook::detour DB_IsXAssetDefault_hook;
 bool DB_IsXAssetDefault_Safe(XAssetType type, const char *name) {
@@ -37,8 +63,20 @@ bool DDL_Buffer_ResetContext_Safe(void *buff, int32_t len,
 
 static std::atomic_bool Com_GametypeSettings_Initialised = false;
 inline bool Com_GametypeSettings_ShouldInit() {
-  return !readable_ptr(*com::gts::s_gametypeSettingsDDL) ||
-         !Com_GametypeSettings_Initialised.load(std::memory_order_seq_cst);
+  const auto *ddl = *com::gts::s_gametypeSettingsDDL;
+  const bool readable = readable_ptr(ddl);
+  const bool inited =
+      Com_GametypeSettings_Initialised.load(std::memory_order_seq_cst);
+
+  static std::atomic_int n{0};
+  if (diag::budget(n, 25)) {
+    diag::log("ShouldInit: s_gametypeSettingsDDL=" + diag::hex(ddl) +
+              " readable=" + std::to_string(readable) +
+              " nonnull=" + std::to_string(nonnull(ddl)) +
+              " initialised=" + std::to_string(inited));
+  }
+
+  return !readable || !inited;
 }
 
 utils::hook::detour Com_GametypeSettings_GametypeSetting_f_hook;
@@ -89,8 +127,24 @@ maptable::MapTable *Com_GetMapTable_Safe(const char *mapTableName) {
   maptable::MapTable *mapTable =
       DB_FindXAssetHeader(XAssetType::MAPTABLE, mapTableName, true, -1)
           .mapTable;
-  if (!readable_ptr(mapTable) || !readable_ptr(mapTable->name) ||
-      DB_IsXAssetDefault(XAssetType::MAPTABLE, mapTable->name)) {
+
+  const bool tbl_ok = readable_ptr(mapTable);
+  const bool name_ok = tbl_ok && readable_ptr(mapTable->name);
+  const bool is_default =
+      name_ok && DB_IsXAssetDefault(XAssetType::MAPTABLE, mapTable->name);
+
+  static std::atomic_int n{0};
+  if (diag::budget(n, 40)) {
+    diag::log(std::string("Com_GetMapTable(\"") +
+              (mapTableName ? mapTableName : "<null>") + "\") -> " +
+              diag::hex(mapTable) + " readable=" + std::to_string(tbl_ok) +
+              " nonnull=" + std::to_string(nonnull(mapTable)) +
+              " name_readable=" + std::to_string(name_ok) +
+              " is_default=" + std::to_string(is_default) + " mapCount=" +
+              (name_ok ? std::to_string(mapTable->mapCount) : "?"));
+  }
+
+  if (!tbl_ok || !name_ok || is_default) {
     return const_cast<maptable::MapTable *>(&DEFAULT_MAPTABLE);
   }
   return mapTable;
